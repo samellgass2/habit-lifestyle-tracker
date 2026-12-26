@@ -3,11 +3,25 @@
 // blueprint, reached through the gateway on the same origin as this bundle
 // (/apps/habits/). Identity is the adamOS session cookie — there is no habit
 // login any more. Every call below is written as `/api/<route>` and mapped here.
-const BASE = (import.meta.env.VITE_API_BASE || '').replace(/\/+$/, ''); // no trailing slash
+const BASE = (import.meta.env?.VITE_API_BASE || '').replace(/\/+$/, ''); // no trailing slash
 const HOSTED_PREFIX = '/api/habit-tracker/'
 
-// src/api.js (request helper)
+// One profile per document. Never rebind an open form or a late callback
+// when the browser cookie changes in another window.
+let profile
+let ended = false
+function endVisit() {
+  if (!ended) {
+    ended = true
+    window.dispatchEvent(new Event('habits-profile-ended'))
+  }
+  throw new Error('Open Habits again to check your profile.')
+}
+
 async function req(path, { method = 'GET', json, body, headers, ...rest } = {}) {
+  const checking = path === '/api/auth/me'
+  if (ended) endVisit()
+  if (!profile && !checking) throw new Error('Check your Habits profile first.')
   const rel = path.startsWith('/') ? path : `/${path}`
   const url = `${BASE}${rel.replace(/^\/api\//, HOSTED_PREFIX)}`
 
@@ -17,6 +31,9 @@ async function req(path, { method = 'GET', json, body, headers, ...rest } = {}) 
     headers: { ...(headers || {}) },
     ...rest, // keep this last, but BEFORE we set body below
   }
+
+  opts.cache = 'no-store'
+  if (profile) opts.headers['X-Expected-App-Profile'] = String(profile)
 
   // Exactly one of: json | body
   if (json !== undefined) {
@@ -33,12 +50,25 @@ async function req(path, { method = 'GET', json, body, headers, ...rest } = {}) 
   let data
   try { data = text ? JSON.parse(text) : {} } catch { data = { raw: text } }
 
+  if (ended || (res.status === 409 && data?.error === 'profile_changed')) endVisit()
+  if (profile && (res.status === 401 || (checking && res.status === 403))) endVisit()
   if (!res.ok) {
     const msg = data?.error || data?.message || `HTTP ${res.status}`
     const err = new Error(msg)
     err.status = res.status
     err.data = data
     throw err
+  }
+  if (checking) {
+    const id = data?.user?.id
+    if (data?.authenticated === true && Number.isSafeInteger(id) && id > 0) {
+      if (profile && id !== profile) endVisit()
+      profile = id
+    } else if (profile && data?.authenticated === false) {
+      endVisit()
+    } else if (data?.authenticated !== false) {
+      throw new Error('Could not verify your Habits profile.')
+    }
   }
   return data
 }

@@ -82,7 +82,11 @@ export default function RewardSettings() {
     const { rewards } = await API.getRewards()
     setRows(rewards || [])
   }
-  useEffect(() => { load() }, [])
+  useEffect(() => {
+    load().catch(() => setToast('Couldn’t load rewards.'))
+  }, [])
+
+  const failed = () => setToast('Couldn’t verify this change. Check your rewards before retrying.')
 
   const saveRow = async (idx) => {
     const r = rows[idx]
@@ -114,17 +118,18 @@ export default function RewardSettings() {
           <Heading level={3} margin="none">Reward settings</Heading>
           <Box direction="row" gap="small">
             <Button icon={<FormPreviousLink />} onClick={() => nav('/rewards')} plain />
-            <Button icon={<Add />} primary label="Add" onClick={() => setShowAdd(true)} />
+            <Button icon={<Add />} primary label="Add" onClick={() => { setToast(null); setShowAdd(true) }} />
           </Box>
         </Box>
+        {!showAdd && toast && <Text role="status">{toast}</Text>}
         <Box gap="small">
           {rows.map((r, i) => (
             <RewardRow
               key={r.id}
               r={r}
               onChange={(nr) => setRows(prev => prev.map((x, idx) => idx === i ? nr : x))}
-              onDelete={() => delRow(i)}
-              onSave={() => saveRow(i)}
+              onDelete={() => delRow(i).catch(failed)}
+              onSave={() => saveRow(i).catch(failed)}
             />
           ))}
         </Box>
@@ -178,8 +183,9 @@ export default function RewardSettings() {
                 />
               <CheckBox label="Recurring" checked={draft.is_recurring} onChange={e => setDraft({ ...draft, is_recurring: e.target.checked })} />
 
+              {toast && <Text role="status">{toast}</Text>}
               <Box direction="row" gap="small" margin={{ top: 'small' }}>
-                <Button primary label="Create" onClick={addReward} />
+                <Button primary label="Create" onClick={() => addReward().catch(failed)} />
                 <Button label="Cancel" onClick={() => setShowAdd(false)} />
               </Box>
             </Box>

@@ -4,7 +4,7 @@ import { BrowserRouter } from 'react-router-dom'
 import { Grommet } from 'grommet'
 import { computeTheme } from './theme/dynamicTheme'
 import App from './App.jsx'
-import { AuthProvider } from './auth.jsx'
+import { AuthProvider } from './AuthProvider.jsx'
 import useDynamicTheme from './theme/useDynamicTheme'
 
 const { theme, mode } = computeTheme()
