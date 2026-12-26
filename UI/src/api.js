@@ -157,7 +157,7 @@ const API = {
   // --- Friends / social graph ---
 
   /**
-   * Search for users by substring of name.
+   * Find someone in a shared Habits network by exact username.
    * Returns: { users: [ { id, name, emoji, color, friendship? } ] }
    */
   searchUsers(q) {
@@ -167,7 +167,7 @@ const API = {
 
   /**
    * List friendships for the current user.
-   * Optional status: 'pending' | 'accepted' | 'rejected'
+   * Optional status: 'pending' | 'accepted'
    * Returns: { friendships: [ { id, status, direction, other_user_id, ... } ] }
    */
   getFriendships(status) {
@@ -178,13 +178,13 @@ const API = {
   },
 
   /**
-   * Create a friend request to target user_id, optional message.
+   * Send the exact username along with the selected ID and optional message.
    * Returns: { friendship: {...} }
    */
-  createFriendRequest(userId, message) {
+  createFriendRequest(userId, username, message) {
     return req('/api/friends', {
       method: 'POST',
-      json: { user_id: userId, message: message ?? null },
+      json: { user_id: userId, username, message: message ?? null },
     })
   },
 

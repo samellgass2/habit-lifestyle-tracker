@@ -130,6 +130,7 @@ export default function Friends() {
     try {
       const { friendship } = await API.createFriendRequest(
         selected.id,
+        selected.name,
         message.trim() || null,
       )
       updateResultFriendship(selected.id, friendship)
@@ -316,7 +317,7 @@ export default function Friends() {
         align="center"
       >
         <TextInput
-          placeholder="Search by name"
+          placeholder="Exact username"
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
