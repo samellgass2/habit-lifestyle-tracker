@@ -21,7 +21,8 @@ function textOn(hex) {
 
 export default function RewardCard({ reward, balance, onPurchased, onError }) {
   const cost = reward.cost_points
-  const progress = Math.min(1, (balance || 0) / (cost || 1))
+  const validCost = Number.isFinite(cost) && cost > 0
+  const progress = validCost ? Math.min(1, (balance || 0) / cost) : 0
   const pct = Math.round(progress * 100)
   const ready = progress >= 1 - 1e-9
 
@@ -73,7 +74,7 @@ export default function RewardCard({ reward, balance, onPurchased, onError }) {
             <Text title="Recurring" style={{ color: fg, opacity: 0.9 }}>♻️</Text>
           ) : null}
         </Box>
-        <Text size="small" style={{ color: fg, opacity: 0.85 }}>{cost.toFixed(1)} pts</Text>
+        <Text size="small" style={{ color: fg, opacity: 0.85 }}>{validCost ? `${cost.toFixed(1)} pts` : 'Invalid cost'}</Text>
       </Box>
       {creatorName && (
         <Box direction="row" gap="xsmall" align="center" margin={{ top: 'xsmall' }}>
@@ -120,7 +121,7 @@ export default function RewardCard({ reward, balance, onPurchased, onError }) {
       <Box flex={false}>
         <Button
           primary
-          label={ready ? 'Purchase' : 'Not enough points'}
+          label={!validCost ? 'Edit cost in settings' : ready ? 'Purchase' : 'Not enough points'}
           disabled={!ready || busy}
           onClick={() => {
             console.debug('[RewardCard] open confirm for', reward?.id, reward?.name)
@@ -134,7 +135,7 @@ export default function RewardCard({ reward, balance, onPurchased, onError }) {
       </Box>
 
       {/* confirm modal */}
-      {confirm && (
+      {confirm && validCost && (
         <Layer
           // Layer should float above everything; these props ensure that
           position="center"

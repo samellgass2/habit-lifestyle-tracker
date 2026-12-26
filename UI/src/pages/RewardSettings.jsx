@@ -12,7 +12,9 @@ import ColorPicker from '../components/ColorPicker'
 
 const clampCost = (n) => Math.max(100, Math.min(100000, Number(n || 0)))
 
-function RewardRow({ r, onChange, onDelete, onSave }) {
+const validCost = value => Number.isFinite(Number(value)) && Number(value) > 0
+
+export function RewardRow({ r, onChange, onDelete, onSave }) {
   const [emojiOpen, setEmojiOpen] = useState(false)
   const [colorOpen, setColorOpen] = useState(false)
   return (
@@ -50,18 +52,19 @@ function RewardRow({ r, onChange, onDelete, onSave }) {
           <Box direction="row" align="center" gap="xsmall">
             <Text size="small">Cost</Text>
             <TextInput
-              value={String(r.cost_points)}
+              value={String(r.cost_points ?? '')}
               onChange={e => onChange({ ...r, cost_points: e.target.value })}
-              onBlur={e => onChange({ ...r, cost_points: clampCost(e.target.value) })}
+              onBlur={e => validCost(e.target.value) && onChange({ ...r, cost_points: clampCost(e.target.value) })}
               style={{ width: 120 }}
             />
           </Box>
         </Tip>
+        {!validCost(r.cost_points) && <Text color="status-critical">Invalid cost</Text>}
       </Box>
 
       <Box direction="row" gap="small" align="center" wrap>
         <CheckBox label="Recurring" checked={!!r.is_recurring} onChange={e => onChange({ ...r, is_recurring: e.target.checked })} />
-        <Button label="Save" onClick={onSave} size="small" />
+        <Button label="Save" disabled={!validCost(r.cost_points)} onClick={onSave} size="small" />
         <Button icon={<Trash />} onClick={onDelete} plain />
       </Box>
     </Box>
@@ -83,6 +86,7 @@ export default function RewardSettings() {
 
   const saveRow = async (idx) => {
     const r = rows[idx]
+    if (!validCost(r.cost_points)) return
     const clamped = { ...r, cost_points: clampCost(r.cost_points) }
     setRows(prev => prev.map((row, i) => i === idx ? clamped : row))
     await API.updateReward(r.id, clamped)

@@ -207,14 +207,15 @@ function FriendRequestCard({ fr, onDecision }) {
   )
 }
 
-function PendingActionCard({ item, onDecision }) {
+export function PendingActionCard({ item, onDecision }) {
+  const invalidCost = item.type === 'reward' && !(Number.isFinite(item.cost_points) && item.cost_points > 0)
   const creator = item.creator || {}
   const title = item.name || (item.type === 'habit' ? 'Habit' : 'Reward')
 
   const preview =
     item.type === 'habit'
       ? `${item.type_label || item.type} · ${item.challenge} · importance ${item.importance}`
-      : `${item.cost_points} pts · ${item.is_recurring ? 'Recurring' : 'One-time'}`
+      : invalidCost ? 'Invalid cost' : `${item.cost_points} pts · ${item.is_recurring ? 'Recurring' : 'One-time'}`
   const note = item.notes || item.note
 
   const bg =
@@ -265,6 +266,7 @@ function PendingActionCard({ item, onDecision }) {
           <Button
             primary
             label="Accept"
+            disabled={invalidCost}
             onClick={() => onDecision(item, 'accept')}
           />
         </Box>

@@ -46,7 +46,7 @@ function AvatarCircle({ emoji, color, size = 26 }) {
   )
 }
 
-function PendingCard({ item }) {
+export function PendingCard({ item }) {
   const recipient = item.recipient?.name || `User #${item.user_id}`
   const bg =
     item.type === 'habit'
@@ -78,7 +78,9 @@ function PendingCard({ item }) {
           </Text>
         ) : (
           <Text size="small" color="text-weak">
-            {item.cost_points} pts · {item.is_recurring ? 'Recurring' : 'One-time'}
+            {Number.isFinite(item.cost_points) && item.cost_points > 0
+              ? `${item.cost_points} pts · ${item.is_recurring ? 'Recurring' : 'One-time'}`
+              : 'Invalid cost'}
           </Text>
         )}
         {note && (
