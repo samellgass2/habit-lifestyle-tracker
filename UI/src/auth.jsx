@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import API from './api'
-import { browserTimeZone } from './lib/tz'
 
 // Identity is adamOS's: the gateway only serves this bundle to a signed-in
 // session, and /api/habit-tracker/auth/me maps that person to a habits user.
@@ -18,7 +17,7 @@ export function AuthProvider({ children }) {
       .then(data => {
         setUser(data.authenticated ? data.user : null)
         setReason(data.authenticated ? null : (data.reason || 'unauthenticated'))
-        if (data.authenticated) API.setTimezone(browserTimeZone()).catch(() => {})
+        // The hosted profile changes time zone only after an explicit choice.
       })
       .catch(err => setReason(err?.data?.reason || 'unavailable'))
       .finally(() => setLoaded(true))

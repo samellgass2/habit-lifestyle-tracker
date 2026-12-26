@@ -48,10 +48,10 @@ const API = {
     return req('/api/auth/me', { method: 'GET' });
   },
   createDayLog(payload) {
-    return req('/api/daylogs', { method:'POST', body: JSON.stringify(payload) });
+    return req('/api/daylogs', { method: 'POST', json: payload });
   },
   getDayLog(dayISO /* 'YYYY-MM-DD' */) {
-    return req(`/api/daylogs?day=${encodeURIComponent(dayISO)}`, { method: 'GET' })
+    return req(`/api/daylogs?day=${encodeURIComponent(dayISO)}`, { method: 'GET', cache: 'no-store' })
   },
   setTimezone(tz) {
     return req('/api/me/timezone', { method: 'POST', body: JSON.stringify({ timezone: tz }) })

@@ -8,7 +8,7 @@ import BigTextArea from '../components/BigTextArea'
 import API from '../api'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { localISODate } from '../lib/date'
-import { browserTimeZone } from '../lib/tz'
+import { readDay, saveDay } from '../dayLog'
 
 
 
@@ -48,44 +48,61 @@ function computeDarkCount(sections, container, prevDark) {
 }
 
 export default function DayLog() {
-  const nav = useNavigate()
-  const location = useLocation()
-  const initial = location.state?.initial || null
-  const dayISO = location.state?.day || localISODate()
-  const isHistoric = Boolean(location.state?.historic)
+  const { key, state } = useLocation()
+  return <SelectedDay key={key} day={state?.day} isHistoric={Boolean(state?.historic)} />
+}
 
-  const n = useMemo(() => todaysGratitudeCount(), [])
+function SelectedDay({ day, isHistoric }) {
+  // Pin the day across midnight. History state is not an entry snapshot.
+  const [dayISO] = useState(() => day || localISODate())
+  const [snapshot, setSnapshot] = useState(null)
+  const [attempt, setAttempt] = useState(0)
+  const [failed, setFailed] = useState(false)
+  const [version, setVersion] = useState(0)
+  useEffect(() => {
+    let active = true
+    readDay(API, dayISO)
+      .then(result => { if (active) setSnapshot(result) })
+      .catch(() => { if (active) setFailed(true) })
+    return () => { active = false }
+  }, [dayISO, attempt])
+  if (!snapshot) return (
+    <Box pad="medium" gap="small">
+      <Text role="status">{failed ? 'Could not load this journal entry.' : 'Loading journal…'}</Text>
+      {failed && <Button label="Try again" onClick={() => { setFailed(false); setAttempt(x => x + 1) }} />}
+      <BottomNav />
+    </Box>
+  )
+  const reload = latest => {
+    setVersion(x => x + 1)
+    setSnapshot(latest)
+  }
+  return <Editor key={version} snapshot={snapshot} isHistoric={isHistoric} reload={reload} />
+}
+
+function Editor({ snapshot, isHistoric, reload }) {
+  const nav = useNavigate()
+  const { day: dayISO, entry: initial } = snapshot
+  const n = useMemo(() => Math.max(todaysGratitudeCount(), initial?.gratitude?.length || 0), [initial])
   const [summary, setSummary] = useState(initial?.summary || '')
   const [highs, setHighs]     = useState(initial?.highs || '')
   const [lows, setLows]       = useState(initial?.lows || '')
   const [buffs, setBuffs]     = useState(initial?.buffalos || '')
-  const [mood, setMood]       = useState(initial?.mood ?? 3)
-  const [grat, setGrat]       = useState(
-    Array.isArray(initial?.gratitude) && initial.gratitude.length
-      ? initial.gratitude
-      : Array.from({ length: todaysGratitudeCount() }, () => '')
-  )
+  const [mood, setMood]       = useState(initial ? initial.mood : 3)
+  const [grat, setGrat]       = useState(initial?.gratitude || [])
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState(null)
-
+  const [conflict, setConflict] = useState(false)
+  const active = useRef(true)
   useEffect(() => {
-    if (initial) return
-    (async () => {
-      try {
-        const res = await API.getDayLog(dayISO)
-        if (res?.found) {
-          const r = res.reflection
-          setSummary(r.summary || '')
-          setHighs(r.highs || '')
-          setLows(r.lows || '')
-          setBuffs(r.buffalos || '')
-          setMood(r.mood ?? 3)
-          setGrat(Array.isArray(r.gratitude) ? r.gratitude : [])
-        }
-      } catch {}
-    })()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    active.current = true
+    return () => { active.current = false }
   }, [])
+
+  function updateLine(index, value) {
+    setGrat(prev => Array.from({length: Math.max(index + 1, prev.length)},
+      (_, i) => i === index ? value : (prev[i] ?? '')))
+  }
 
   // refs for sections to observe (7 dots)
   const refs = {
@@ -137,16 +154,34 @@ export default function DayLog() {
 
 
   const submit = async () => {
-    if (!canSubmit) return
+    if (!canSubmit || submitting || conflict) return
     setSubmitting(true); setError(null)
     try {
-      const res = await API.createDayLog({ summary, highs, lows, buffalos: buffs, mood, gratitude: grat, day: dayISO })
-      if (res) {
+      const res = await saveDay(API, snapshot, {
+        summary, highs, lows, buffalos: buffs, mood,
+        gratitude: grat.length ? grat : (initial?.gratitude ?? null),
+      })
+      if (active.current && res) {
         nav('/dashboard', { replace: true, state: { toast: isUpdate ? 'Updated!' : (isHistoric ? 'Saved historic reflection!' : 'Saved!' )}})
       }
     } catch (e) {
-      setError(e.message || 'Failed to save'); setSubmitting(false)
-    }
+      if (e.status === 409) setConflict(true)
+      else setError('Could not save this entry. Your draft is still here.')
+    } finally { setSubmitting(false) }
+  }
+
+  const loadSaved = async () => {
+    setSubmitting(true)
+    setError(null)
+    try {
+      const latest = await readDay(API, dayISO)
+      if (snapshot.revision && snapshot.revision.split('.')[0] !== latest.revision?.split('.')[0])
+        throw new Error('Profile changed')
+      if (active.current && window.confirm('Discard your draft and load the latest saved entry?'))
+        reload(latest)
+    } catch {
+      setError('Could not reload this entry. Your draft is still here.')
+    } finally { setSubmitting(false) }
   }
 
   return (
@@ -175,6 +210,7 @@ export default function DayLog() {
       {/* Scrollable form column */}
       <Box
         ref={scrollRef}
+        inert={submitting}
         style={{
           marginLeft: `calc(${RAIL_W}px + 8px)`,
           height: `calc(100vh - ${HEADER_PX}px - ${BOTTOM_NAV_PX}px)`,
@@ -192,7 +228,7 @@ export default function DayLog() {
           >
             {/* NOTE we have to add an hour/min stamp otherwise is interpreted as midnight */}
             <Text size="small" textAlign="center" weight={600}>
-              🕓 Editing a past day • {new Date(dayISO + "T12:00:00Z").toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric'})} 🕓
+              🕓 Editing a past day • {new Date(dayISO + "T12:00:00Z").toLocaleDateString(undefined, { weekday:'long', month:'short', day:'numeric', timeZone:'UTC'})} 🕓
             </Text>
           </Box>
         )}
@@ -227,7 +263,7 @@ export default function DayLog() {
         />
 
         <Box ref={refs.mood} style={{height: 'clamp(240px, 32vh, 520px)'}}>
-          <MoodSlider value={mood} onChange={setMood} />
+          <MoodSlider value={mood} max={initial?.mood > 5 ? 10 : 5} onChange={setMood} />
         </Box>
 
         <Box height="180px" flex={false} />   {/* spacer to ensure no overlap - 160 for the component, 20 to breath*/}
@@ -238,42 +274,27 @@ export default function DayLog() {
           {n} things you’re grateful for right now
         </Text>
 
-        <BigTextArea
-          innerRef={refs.grat1}
-          label="Grateful #1"
-          value={grat[0]}
-          onChange={v => setGrat(prev => prev.map((x, i) => (i === 0 ? v : x)))}
-          placeholder="People, moments, comforts…"
-        />
-
-        {/* middle gratitude items */}
-        {Array.from({ length: Math.max(0, n - 2) }).map((_, k) => {
-          const i = k + 1
-          if (i === n - 1) return null
-          return (
-            <BigTextArea
-              key={i}
-              label={`Grateful #${i + 1}`}
-              value={grat[i]}
-              onChange={v => setGrat(prev => prev.map((x, j) => (j === i ? v : x)))}
-              placeholder="People, moments, comforts…"
-            />
-          )
-        })}
-
-        <BigTextArea
-          innerRef={refs.gratN}
-          label={`Grateful #${n}`}
-          value={grat[n - 1]}
-          onChange={v => setGrat(prev => prev.map((x, i) => (i === n - 1 ? v : x)))}
-          placeholder="People, moments, comforts…"
-        />
-
-        {error && <Text color="status-critical">{error}</Text>}
+        {Array.from({ length: n }, (_, i) => (
+          <BigTextArea
+            key={i}
+            innerRef={i === 0 ? refs.grat1 : i === n - 1 ? refs.gratN : undefined}
+            label={`Grateful #${i + 1}`}
+            value={grat[i] ?? ''}
+            onChange={value => updateLine(i, value)}
+            placeholder="People, moments, comforts…"
+          />
+        ))}
+        {error && <Text role="alert" color="status-critical">{error}</Text>}
+        {conflict && (
+          <Box gap="small" flex={false}>
+            <Text role="alert">This entry changed elsewhere. Your draft is still here.</Text>
+            <Button label="Load saved entry" disabled={submitting} onClick={loadSaved} />
+          </Box>
+        )}
         <Button
           primary
           label={submitting ? 'Saving…' : 'Save day log'}
-          disabled={!canSubmit || submitting}
+          disabled={!canSubmit || submitting || conflict}
           onClick={submit}
           margin={{ top: 'small', bottom: 'medium' }}
         />

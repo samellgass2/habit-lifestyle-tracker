@@ -58,7 +58,6 @@ function FeedCard({ item }) {
     user_color,
     title,
     subtitle,
-    points_delta,
     event_time,
   } = item
 
@@ -133,7 +132,6 @@ function FeedCard({ item }) {
     }
   }
 
-  const kindColor = kindAccentColor(feed_kind)
   const hasComments = commentsLoaded && comments.length > 0
   const commentsBoxHeight = hasComments ? '220px' : '100px'
 
@@ -346,13 +344,14 @@ export default function FriendFeed({ userIds }) {
   const [error, setError] = useState(null)
   const sentinelRef = useRef(null)
 
+  const selection = JSON.stringify(userIds)
   // Reset when userIds change
   useEffect(() => {
     setItems([])
     setOffset(0)
     setHasMore(true)
     setError(null)
-  }, [JSON.stringify(userIds)])
+  }, [selection])
 
   // Load page whenever offset changes
   useEffect(() => {
@@ -388,7 +387,9 @@ export default function FriendFeed({ userIds }) {
 
   // Trigger next page when sentinel hits viewport
   useEffect(() => {
-    if (!hasMore) return
+    // A visible sentinel can fire before the initial loading state commits,
+    // cancelling page zero. Wait until the first rows have actually arrived.
+    if (!hasMore || loading || !items.length) return
     const el = sentinelRef.current
     if (!el) return
 
@@ -407,7 +408,7 @@ export default function FriendFeed({ userIds }) {
 
     observer.observe(el)
     return () => observer.disconnect()
-  }, [sentinelRef, loading, hasMore])
+  }, [items.length, loading, hasMore])
 
   if (!userIds || userIds.length === 0) {
     return null
