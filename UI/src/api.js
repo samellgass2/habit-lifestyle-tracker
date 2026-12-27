@@ -222,18 +222,22 @@ const API = {
    * Update a friendship (currently: accept / reject).
    * status must be 'accepted' or 'rejected'.
    */
-  updateFriendship(friendshipId, status) {
+  updateFriendship(friendshipId, status, revision) {
     return req(`/api/friends/${friendshipId}`, {
       method: 'PATCH',
-      json: { status },
+      json: { status, if_revision: revision },
     })
   },
 
   /**
    * Delete a friendship (cancel pending or unfriend).
    */
-  deleteFriendship(friendshipId) {
-    return req(`/api/friends/${friendshipId}`, { method: 'DELETE' })
+  deleteFriendship(friendshipId, revision) {
+    return req(`/api/friends/${friendshipId}`, {
+      method: 'DELETE',
+      // Older services provide no revision and expect a bodyless DELETE.
+      json: revision === undefined ? undefined : { if_revision: revision },
+    })
   },
 
   getUserSummaries(userIds) {

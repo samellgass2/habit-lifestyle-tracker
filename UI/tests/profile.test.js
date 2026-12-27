@@ -85,3 +85,38 @@ test('the hosted inbox checks the reviewed offer when available and never replay
     { action: 'accept', if_revision: revision }, { action: 'reject' }, { action: 'accept' },
   ])
 })
+
+test('friend actions preserve reviewed revisions and never retry a changed friendship', async t => {
+  const conflict = () => Response.json({ error: 'friendship_changed' }, { status: 409 })
+  const { api, requests, ended } = await page(t, [
+    me(8), conflict(), conflict(), Response.json({}), Response.json({}),
+  ])
+  await api.me()
+  const changed = err => err.status === 409 && err.data.error === 'friendship_changed'
+  await assert.rejects(api.updateFriendship(4, 'accepted', 'first'), changed)
+  await assert.rejects(api.deleteFriendship(4, 'first'), changed)
+  assert.equal(requests.length, 3)
+  assert.deepEqual(ended, [])
+  await api.updateFriendship(4, 'rejected', 'replacement')
+  await api.deleteFriendship(4, 'replacement')
+  assert.deepEqual(requests.slice(1).map(([path, options]) => {
+    assert.equal(path, '/api/habit-tracker/friends/4')
+    assert.equal(options.headers['X-Expected-App-Profile'], '8')
+    return [options.method, JSON.parse(options.body)]
+  }), [
+    ['PATCH', { status: 'accepted', if_revision: 'first' }],
+    ['DELETE', { if_revision: 'first' }],
+    ['PATCH', { status: 'rejected', if_revision: 'replacement' }],
+    ['DELETE', { if_revision: 'replacement' }],
+  ])
+})
+
+test('older friendship rows keep the original update and bodyless delete', async t => {
+  const { api, requests } = await page(t, [me(8), Response.json({}), Response.json({})])
+  await api.me()
+  await api.updateFriendship(4, 'accepted')
+  await api.deleteFriendship(4)
+  assert.deepEqual(JSON.parse(requests[1][1].body), { status: 'accepted' })
+  assert.equal(requests[2][1].method, 'DELETE')
+  assert.equal(requests[2][1].body, undefined)
+})

@@ -144,6 +144,27 @@ export default function Friends() {
     }
   }
 
+  async function reviewChangedFriendship(err) {
+    if (err.status !== 409 || err.data?.error !== 'friendship_changed') return false
+    // A declined request can be reopened under the same ID. Close the old
+    // action sheet so a second tap cannot apply to a different decision.
+    setSelected(null)
+    setResults([])
+    setLoading(true)
+    setToast(null)
+    setQuery(selected.name)
+    try {
+      const { users } = await API.searchUsers(selected.name)
+      setResults(users.filter(user => user.id === selected.id))
+      setError('This friendship changed. Review the updated details before continuing.')
+    } catch {
+      setError('Could not refresh this friendship. Search again before deciding.')
+    } finally {
+      setLoading(false)
+    }
+    return true
+  }
+
   async function acceptOrReject(status) {
     if (!selected || !selected.friendship) return
     setSubmitting(true)
@@ -152,6 +173,7 @@ export default function Friends() {
       const { friendship } = await API.updateFriendship(
         selected.friendship.id,
         status,
+        selected.friendship.revision,
       )
       updateResultFriendship(selected.id, friendship)
       setToast(
@@ -161,7 +183,7 @@ export default function Friends() {
       )
       setSelected(null)
     } catch (err) {
-      console.error(err)
+      if (await reviewChangedFriendship(err)) return
       setError(err.message || 'Could not update friendship.')
     } finally {
       setSubmitting(false)
@@ -173,12 +195,12 @@ export default function Friends() {
     setSubmitting(true)
     setError(null)
     try {
-      await API.deleteFriendship(selected.friendship.id)
+      await API.deleteFriendship(selected.friendship.id, selected.friendship.revision)
       updateResultFriendship(selected.id, null)
       setToast('Friendship removed.')
       setSelected(null)
     } catch (err) {
-      console.error(err)
+      if (await reviewChangedFriendship(err)) return
       setError(err.message || 'Could not remove friendship.')
     } finally {
       setSubmitting(false)
@@ -268,6 +290,11 @@ export default function Friends() {
           {isIncoming && (
             <Box gap="small">
               <Text>This user sent you a friend request.</Text>
+              {friendship.message && (
+                <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                  {friendship.message}
+                </Text>
+              )}
               <Box direction="row" gap="small" justify="end">
                 <Button
                   label={submitting ? 'Rejecting…' : 'Reject'}
@@ -307,7 +334,7 @@ export default function Friends() {
       <Heading level={3} margin="none">Manage Friends</Heading>
 
       {toast && <Toast message={toast} onClose={() => setToast(null)} />}
-      {error && <Text color="status-critical">{error}</Text>}
+      {error && <Text role="alert" color="status-critical">{error}</Text>}
 
       <Box
         as="form"

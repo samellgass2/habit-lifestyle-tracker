@@ -173,7 +173,7 @@ function InboxActivityCard({ type, item }) {
 
 // --- Friend request card ---
 
-function FriendRequestCard({ fr, onDecision }) {
+function FriendRequestCard({ fr, onDecision, busy }) {
   const u = fr.other_user || {}
   const name = u.username || `User #${u.id}`
   const emoji = u.emoji || '🙂'
@@ -197,10 +197,10 @@ function FriendRequestCard({ fr, onDecision }) {
         </Text>
       </CardHeader>
       <CardBody>
-        <Text size="small">{msg}</Text>
+        <Text size="small" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{msg}</Text>
         <Box direction="row" gap="small" justify="end" margin={{ top: 'small' }}>
-          <Button label="Reject" onClick={() => onDecision(fr, 'rejected')} />
-          <Button primary label="Accept" onClick={() => onDecision(fr, 'accepted')} />
+          <Button label="Reject" disabled={busy} onClick={() => onDecision(fr, 'rejected')} />
+          <Button primary label="Accept" disabled={busy} onClick={() => onDecision(fr, 'accepted')} />
         </Box>
       </CardBody>
     </Card>
@@ -285,6 +285,7 @@ export default function Inbox() {
   const [error, setError] = useState(null)
 
   const [friendRequests, setFriendRequests] = useState([])
+  const [deciding, setDeciding] = useState(false)
   const [reactions, setReactions] = useState([])
   const [comments, setComments] = useState([])
   const [pendingActions, setPendingActions] = useState([])
@@ -333,8 +334,11 @@ export default function Inbox() {
   }, [])
 
   async function handleRequestDecision(fr, decision /* 'accepted' | 'rejected' */) {
+    if (deciding) return
+    setDeciding(true)
+    setError(null)
     try {
-      await API.updateFriendship(fr.id, decision)
+      await API.updateFriendship(fr.id, decision, fr.revision)
       const remaining = friendRequests.filter(r => r.id !== fr.id)
       setFriendRequests(remaining)
       setToast(
@@ -343,8 +347,21 @@ export default function Inbox() {
           : 'Friend request rejected.',
       )
     } catch (e) {
-      console.error(e)
+      if (e.status === 409 && e.data?.error === 'friendship_changed') {
+        setFriendRequests([])
+        setToast(null)
+        try {
+          const { friend_requests } = await API.getInbox()
+          setFriendRequests(friend_requests || [])
+          setError('This friendship changed. Review the updated requests before continuing.')
+        } catch {
+          setError('Could not refresh requests. Reopen your inbox before deciding.')
+        }
+        return
+      }
       setToast('Could not update friend request.')
+    } finally {
+      setDeciding(false)
     }
   }
 
@@ -392,7 +409,7 @@ export default function Inbox() {
       </Box>
 
       {error && (
-        <Text size="small" color="status-critical">
+        <Text role="alert" size="small" color="status-critical">
           {error}
         </Text>
       )}
@@ -438,6 +455,7 @@ export default function Inbox() {
                 <FriendRequestCard
                   key={fr.id}
                   fr={fr}
+                  busy={deciding}
                   onDecision={handleRequestDecision}
                 />
               ))}
