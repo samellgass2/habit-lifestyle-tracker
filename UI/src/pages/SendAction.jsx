@@ -1,5 +1,5 @@
 // src/pages/SendAction.jsx
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Box,
   Button,
@@ -19,6 +19,7 @@ import { Add, Close, FormNext, FormPrevious } from 'grommet-icons'
 import BottomNav from '../components/BottomNav'
 import Toast from '../components/Toast'
 import API from '../api'
+import { sendOffer } from '../lib/offer.js'
 import WeekdayPicker from '../components/WeekdayPicker'
 import EmojiPicker from '../components/EmojiPicker'
 import ColorPicker from '../components/ColorPicker'
@@ -319,6 +320,7 @@ function CreatePendingActionLayer({ onClose, onCreated }) {
   const [step, setStep] = useState('form')
   const [toast, setToast] = useState(null)
   const [submitting, setSubmitting] = useState(false)
+  const sending = useRef(false)
 
   const [habit, setHabit] = useState({
     name: '',
@@ -413,6 +415,7 @@ function CreatePendingActionLayer({ onClose, onCreated }) {
   }
 
   async function submit() {
+    if (sending.current) return
     const err = validate()
     if (err) {
       setToast(err)
@@ -451,17 +454,19 @@ function CreatePendingActionLayer({ onClose, onCreated }) {
             is_recurring: reward.is_recurring,
           }
 
+    sending.current = true
     setSubmitting(true)
+    let confirmed
     try {
-      await API.createPendingAction(payload)
-      onCreated && onCreated()
-      onClose && onClose()
+      confirmed = await sendOffer(API, payload)
     } catch (e) {
-      console.error(e)
-      setToast(e.message || 'Failed to send')
-    } finally {
+      sending.current = false
       setSubmitting(false)
+      setToast(e.message || 'Failed to send')
+      return
     }
+    onCreated(!confirmed)
+    onClose()
   }
 
   return (
@@ -579,18 +584,26 @@ function CreatePendingActionLayer({ onClose, onCreated }) {
 
 export default function SendAction() {
   const [pending, setPending] = useState([])
-  const [toast, setToast] = useState(null)
   const [showCreate, setShowCreate] = useState(false)
+  const [status, setStatus] = useState('loading')
+  const [uncertain, setUncertain] = useState(false)
+  const notice = useRef(null)
 
   async function load() {
+    setStatus('loading')
     try {
       const data = await API.getPendingActions('outbound')
-      setPending(data.pending || [])
-    } catch (e) {
-      console.error(e)
-      setToast('Could not load pending actions')
+      if (!Array.isArray(data.pending)) throw new Error('Invalid pending offers')
+      setPending(data.pending)
+      setStatus('ready')
+    } catch {
+      setStatus('offline')
     }
   }
+
+  useEffect(() => {
+    if (uncertain && !showCreate) notice.current?.focus()
+  }, [uncertain, showCreate])
 
   useEffect(() => {
     load()
@@ -605,20 +618,27 @@ export default function SendAction() {
         pad={{ horizontal: 'medium', top: 'small' }}
         gap="medium"
       >
-        {toast && <Toast message={toast} onClose={() => setToast(null)} />}
-
         <Box height="30px" />
         <Box direction="row" justify="between" align="center">
           <Heading level={3} margin="none">
             Send
           </Heading>
-          <Button icon={<Add />} onClick={() => setShowCreate(true)} plain />
+          <Button icon={<Add />} disabled={status !== 'ready'} onClick={() => setShowCreate(true)} plain />
         </Box>
         <Text size="small" color="text-weak">
           Actions you’ve sent to friends (awaiting response).
         </Text>
 
-        {pending.length === 0 ? (
+        {uncertain && (
+          <p role="alert" tabIndex={-1} ref={notice}>
+            We couldn’t confirm delivery. Check your pending offers and ask your friend before sending again.
+          </p>
+        )}
+        {status === 'loading' ? (
+          <Text role="status">Checking sent offers…</Text>
+        ) : status === 'offline' ? (
+          <Button label="Check sent offers again" onClick={load} />
+        ) : pending.length === 0 ? (
           <Box
             background="background"
             round="small"
@@ -648,7 +668,10 @@ export default function SendAction() {
       {showCreate && (
         <CreatePendingActionLayer
           onClose={() => setShowCreate(false)}
-          onCreated={load}
+          onCreated={unknown => {
+            setUncertain(unknown)
+            load()
+          }}
         />
       )}
     </Box>
