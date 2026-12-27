@@ -67,3 +67,21 @@ test('an unrelated journal conflict keeps the same profile and exposes the confl
   assert.equal((await api.me()).user.id, 8)
   assert.deepEqual(ended, [])
 })
+
+test('the hosted inbox checks the reviewed offer when available and never replays an acceptance', async t => {
+  const { api, requests } = await page(t, [
+    me(8),
+    Response.json({ error: 'offer_changed' }, { status: 409 }),
+    Response.json({ ok: true }),
+    Response.json({ ok: true }),
+  ])
+  await api.me()
+  const revision = 'a'.repeat(64)
+  await assert.rejects(api.respondPendingAction('reward', 19, 'accept', revision), { status: 409 })
+  assert.equal(requests.length, 2)
+  await api.respondPendingAction('reward', 19, 'reject', revision)
+  await api.respondPendingAction('habit', 10, 'accept')
+  assert.deepEqual(requests.slice(1).map(([, options]) => JSON.parse(options.body)), [
+    { action: 'accept', if_revision: revision }, { action: 'reject' }, { action: 'accept' },
+  ])
+})

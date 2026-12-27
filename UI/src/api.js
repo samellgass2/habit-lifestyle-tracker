@@ -336,10 +336,10 @@ const API = {
     return req(`/api/pending/actions/${type}/${id}`, { method: 'PUT', json: body })
   },
 
-  respondPendingAction(type, id, action) {
+  respondPendingAction(type, id, action, revision) {
     return req(`/api/pending/actions/${type}/${id}/respond`, {
       method: 'POST',
-      json: { action },
+      json: { action, if_revision: action === 'accept' ? revision : undefined },
     })
   },
   

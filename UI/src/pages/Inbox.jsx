@@ -350,11 +350,25 @@ export default function Inbox() {
 
   async function handlePendingAction(item, action) {
     try {
-      await API.respondPendingAction(item.type, item.id, action)
+      await API.respondPendingAction(item.type, item.id, action, item.revision)
       setPendingActions(prev => prev.filter(p => p.id !== item.id || p.type !== item.type))
       setToast(action === 'accept' ? 'Request accepted.' : 'Request rejected.')
     } catch (e) {
       console.error(e)
+      if (e.status === 409 && e.data?.error === 'offer_changed') {
+        setPendingActions([])
+        setLoading(true)
+        try {
+          const { pending } = await API.getPendingActions('inbound')
+          setPendingActions(pending)
+          setError('An offer changed. Review the updated requests before continuing.')
+        } catch {
+          setError('Could not refresh requests. Reopen your inbox before deciding.')
+        } finally {
+          setLoading(false)
+        }
+        return
+      }
       setToast(e.message || 'Could not update request.')
     }
   }
